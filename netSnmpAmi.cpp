@@ -7,6 +7,7 @@
 #include <sdbusplus/exception.hpp>
 #include <sdbusplus/message/types.hpp>
 
+#include <cstring>
 #include <iostream>
 
 static constexpr const char* smtpclient = "xyz.openbmc_project.mail";
@@ -98,6 +99,7 @@ void init_netSnmpAMIScalars(void)
     const oid amiSnmpSMTPSecStatus_oid[] = {1, 3, 6, 1, 4, 1, 8072, 3, 1, 2};
     const oid amiACD_DataArea_oid[] = {1, 3, 6, 1, 4, 1, 8072, 3, 2, 1};
     const oid amiACD_Trigger_oid[] = {1, 3, 6, 1, 4, 1, 8072, 3, 2, 2};
+    const oid amiPlatformName_oid[] = {1, 3, 6, 1, 4, 1, 20974, 554, 3};
 
     DEBUGMSGTL(("netSnmpControlSnmpScalars", "Initializing\n"));
 
@@ -117,6 +119,77 @@ void init_netSnmpAMIScalars(void)
     netsnmp_register_scalar(netsnmp_create_handler_registration(
         "amiACD_Trigger", handle_amiACD_Trigger, amiACD_Trigger_oid,
         OID_LENGTH(amiACD_Trigger_oid), HANDLER_CAN_RWRITE));
+
+    netsnmp_register_scalar(netsnmp_create_handler_registration(
+        "amiPlatformName", handle_amiPlatformName, amiPlatformName_oid,
+        OID_LENGTH(amiPlatformName_oid), HANDLER_CAN_RONLY));
+}
+
+/* Reads OPENBMC_TARGET_MACHINE from /etc/os-release for the platform name. */
+static std::string getPlatformName(void)
+{
+    static constexpr const char* osReleasePath = "/etc/os-release";
+    static constexpr const char* key = "OPENBMC_TARGET_MACHINE=";
+
+    std::ifstream osRelease(osReleasePath);
+    if (!osRelease.is_open())
+    {
+        snmp_log(LOG_ERR, "getPlatformName: unable to open %s\n",
+                 osReleasePath);
+        return {};
+    }
+
+    std::string line;
+    while (std::getline(osRelease, line))
+    {
+        if (line.rfind(key, 0) == 0)
+        {
+            std::string value = line.substr(std::strlen(key));
+            if (value.size() >= 2 && value.front() == '"' &&
+                value.back() == '"')
+            {
+                value = value.substr(1, value.size() - 2);
+            }
+            return value;
+        }
+    }
+    snmp_log(LOG_ERR, "getPlatformName: %s not found in %s\n", key,
+             osReleasePath);
+    return {};
+}
+
+int handle_amiPlatformName(netsnmp_mib_handler* handler,
+                           netsnmp_handler_registration* reginfo,
+                           netsnmp_agent_request_info* reqinfo,
+                           netsnmp_request_info* requests)
+{
+    (void)handler;
+    (void)reginfo;
+
+    switch (reqinfo->mode)
+    {
+        case MODE_GET:
+        {
+            std::string platformName = getPlatformName();
+            if (platformName.empty())
+            {
+                snmp_log(LOG_ERR,
+                         "handle_amiPlatformName: platform name empty\n");
+                platformName = "Unknown";
+            }
+            snmp_set_var_typed_value(
+                requests->requestvb, ASN_OCTET_STR,
+                reinterpret_cast<const u_char*>(platformName.data()),
+                platformName.size());
+            break;
+        }
+        default:
+            snmp_log(LOG_ERR, "unknown mode (%d) in handle_amiPlatformName\n",
+                     reqinfo->mode);
+            return SNMP_ERR_GENERR;
+    }
+
+    return SNMP_ERR_NOERROR;
 }
 
 int handle_amiACD_DataArea(netsnmp_mib_handler* handler,

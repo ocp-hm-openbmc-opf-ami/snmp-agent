@@ -38,4 +38,5 @@ Netsnmp_Node_Handler handle_amiSnmpSMTPPriStatus;
 Netsnmp_Node_Handler handle_amiSnmpSMTPSecStatus;
 Netsnmp_Node_Handler handle_amiACD_DataArea;
 Netsnmp_Node_Handler handle_amiACD_Trigger;
+Netsnmp_Node_Handler handle_amiPlatformName;
 #endif /* NETSNMPAMI_H */
